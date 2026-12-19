@@ -1,4 +1,4 @@
--- Death Ball: Auto Parry по мячу (Xeno) — быстрая реакция + сворачивание/закрытие
+-- Death Ball: Auto Parry по мячу (Xeno) — быстрая реакция + перемещаемое меню
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -44,12 +44,14 @@ mainFrame.Position = UDim2.new(0, 20, 0, 80)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 mainFrame.BorderSizePixel = 2
 mainFrame.BorderColor3 = Color3.fromRGB(170, 0, 255)
+mainFrame.Active = true
 mainFrame.Parent = screenGui
 
 local corner = Instance.new("UICorner")
 corner.CornerRadius = UDim.new(0, 8)
 corner.Parent = mainFrame
 
+-- Заголовок (за него тянем)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -70, 0, 35)
 title.Position = UDim2.new(0, 0, 0, 5)
@@ -58,6 +60,7 @@ title.Text = "DEATH BALL — БЫСТРАЯ РЕАКЦИЯ"
 title.TextColor3 = Color3.fromRGB(170, 0, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
+title.Active = true
 title.Parent = mainFrame
 
 -- Кнопка свернуть
@@ -90,7 +93,7 @@ local cc = Instance.new("UICorner")
 cc.CornerRadius = UDim.new(0, 4)
 cc.Parent = closeBtn
 
--- Маленькая кнопка-иконка для свёрнутого состояния
+-- Маленькая кнопка-иконка
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(0, 44, 0, 44)
 miniBtn.Position = UDim2.new(0, 20, 0, 80)
@@ -102,14 +105,52 @@ miniBtn.TextColor3 = Color3.fromRGB(170, 0, 255)
 miniBtn.Font = Enum.Font.GothamBold
 miniBtn.TextSize = 16
 miniBtn.Visible = false
+miniBtn.Active = true
 miniBtn.Parent = screenGui
 local mbc = Instance.new("UICorner")
 mbc.CornerRadius = UDim.new(0, 8)
 mbc.Parent = miniBtn
 
+-- ========== ПЕРЕМЕЩЕНИЕ ==========
+local function makeDraggable(frame, dragArea)
+    local dragging = false
+    local dragStart, startPos
+
+    dragArea.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+makeDraggable(mainFrame, title)
+makeDraggable(miniBtn, miniBtn)
+
+-- ========== СВОРАЧИВАНИЕ / ЗАКРЫТИЕ ==========
 local function setMenuVisible(v)
     mainFrame.Visible = v
     miniBtn.Visible = not v and screenGui.Enabled
+    if not v then
+        -- переносим иконку туда, где было меню
+        miniBtn.Position = mainFrame.Position
+    end
 end
 
 minimizeBtn.MouseButton1Click:Connect(function()
@@ -124,10 +165,10 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 
 miniBtn.MouseButton1Click:Connect(function()
+    mainFrame.Position = miniBtn.Position
     setMenuVisible(true)
 end)
 
--- Правый Ctrl — открыть/показать меню
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.KeyCode == CONFIG.ToggleMenuKey then
@@ -386,4 +427,4 @@ task.spawn(function()
     end
 end)
 
-print("Принято. Death Ball с меню загружен.")
+print("Принято. Death Ball с перемещаемым меню загружен.")
