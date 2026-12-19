@@ -1,246 +1,299 @@
--- ============================================================
--- Death Ball — Auto-Parry + Auto-Spam (Xeno, no hooks, bulletproof)
--- Only ScreenGui + Instance + Players. Nothing can fail silently.
--- ============================================================
-
-print("[DB] 1 start")
+-- Death Ball: Auto Parry по расстоянию мяча + фиолетовая подсветка (Xeno)
+-- Приказ: если мяч/игрок светится фиолетовым и мяч близко — жать отбив
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local LP = Players.LocalPlayer
+local LocalPlayer = Players.LocalPlayer
 
-print("[DB] 2 services ok")
-
-local env = _G
-
-local CFG = {
-    auto_parry = true,
-    auto_spam = true,
-    parry_delay = 0.04,
-    spam_interval = 0.15,
-    max_range = 60,
-    require_enemy = true,
+local CONFIG = {
+    ParryKey = Enum.KeyCode.F,        -- клавиша отбива (в Death Ball по умолчанию F)
+    SpamKey = Enum.KeyCode.F,
+    BallRange = 18,                   -- дистанция мяча, при которой жать отбив (studs)
+    SpamRange = 9,                    -- дистанция для спама
+    ParryCooldown = 0.12,
+    SpamCooldown = 0.05,
+    HighlightColor = Color3.fromRGB(170, 0, 255),
 }
 
-local FOUND = { parry = nil, attack = nil }
+local state = {
+    autoParry = false,
+    autoSpam = false,
+    highlight = false,
+    running = false,
+}
 
--- ============================================================
--- GUI FIRST
--- ============================================================
-local gui = Instance.new("ScreenGui")
-gui.Name = "DBGUI"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999
-gui.Parent = LP:WaitForChild("PlayerGui")
-print("[DB] 3 gui parented")
+local lastParry = 0
+local lastSpam = 0
+local currentBall = nil
+local highlightInstance = nil
+local logLines = {}
 
-local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 340, 0, 430)
-frame.Position = UDim2.new(0, 30, 0, 90)
-frame.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-frame.BorderSizePixel = 0
-frame.Active = true
-frame.Draggable = true
-frame.Parent = gui
+local function addLog(text)
+    local timestamp = os.date("%H:%M:%S")
+    table.insert(logLines, "[" .. timestamp .. "] " .. text)
+    if #logLines > 50 then table.remove(logLines, 1) end
+end
+
+-- ========== МЕНЮ ==========
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "DeathBallMenu"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 320, 0, 430)
+mainFrame.Position = UDim2.new(0, 20, 0, 80)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+mainFrame.BorderSizePixel = 2
+mainFrame.BorderColor3 = Color3.fromRGB(170, 0, 255)
+mainFrame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 8)
+corner.Parent = mainFrame
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 30)
-title.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-title.BorderSizePixel = 0
-title.Text = "  Death Ball — Xeno"
-title.TextColor3 = Color3.fromRGB(230, 230, 240)
-title.TextXAlignment = Enum.TextXAlignment.Left
+title.Size = UDim2.new(1, 0, 0, 35)
+title.Position = UDim2.new(0, 0, 0, 5)
+title.BackgroundTransparency = 1
+title.Text = "DEATH BALL — АВТООТБИВ ПО МЯЧУ"
+title.TextColor3 = Color3.fromRGB(170, 0, 255)
 title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-title.Parent = frame
-print("[DB] 4 frame ok")
+title.TextSize = 13
+title.Parent = mainFrame
 
-local function toggle_btn(text, y, key)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(0, 310, 0, 30)
-    b.Position = UDim2.new(0, 15, 0, y)
-    b.BackgroundColor3 = CFG[key] and Color3.fromRGB(58,108,76) or Color3.fromRGB(40,44,56)
-    b.BorderSizePixel = 0
-    b.TextColor3 = Color3.fromRGB(220,220,230)
-    b.Font = Enum.Font.Gotham
-    b.TextSize = 13
-    b.Text = text .. (CFG[key] and ": ON" or ": OFF")
-    b.Parent = frame
-    b.MouseButton1Click:Connect(function()
-        CFG[key] = not CFG[key]
-        b.Text = text .. (CFG[key] and ": ON" or ": OFF")
-        b.BackgroundColor3 = CFG[key] and Color3.fromRGB(58,108,76) or Color3.fromRGB(40,44,56)
+local function makeToggleButton(text, yPos, key)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 32)
+    btn.Position = UDim2.new(0, 10, 0, yPos)
+    btn.BackgroundColor3 = Color3.fromRGB(60, 30, 30)
+    btn.BorderSizePixel = 0
+    btn.Text = text .. ": ВЫКЛ"
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 13
+    btn.Parent = mainFrame
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 4)
+    c.Parent = btn
+
+    btn.MouseButton1Click:Connect(function()
+        state[key] = not state[key]
+        btn.Text = text .. ": " .. (state[key] and "ВКЛ" or "ВЫКЛ")
+        btn.BackgroundColor3 = state[key] and Color3.fromRGB(20, 100, 20) or Color3.fromRGB(60, 30, 30)
+        addLog(text .. " -> " .. (state[key] and "АКТИВИРОВАНО" or "ВЫКЛЮЧЕНО"))
+        if state[key] then
+            state.running = true
+            stopBtn.Text = "ОСТАНОВИТЬ ВСЁ"
+            stopBtn.BackgroundColor3 = Color3.fromRGB(120, 20, 20)
+        end
     end)
+    return btn
 end
 
-toggle_btn("Auto Parry", 40, "auto_parry")
-toggle_btn("Auto Spam", 80, "auto_spam")
+makeToggleButton("Автоотбив", 50, "autoParry")
+makeToggleButton("Автоспам", 90, "autoSpam")
+makeToggleButton("Подсветка", 130, "highlight")
 
-local function input_box(y, placeholder, on_change)
-    local box = Instance.new("TextBox")
-    box.Size = UDim2.new(0, 310, 0, 28)
-    box.Position = UDim2.new(0, 15, 0, y)
-    box.BackgroundColor3 = Color3.fromRGB(40,44,56)
-    box.BorderSizePixel = 0
-    box.TextColor3 = Color3.fromRGB(220,220,230)
-    box.Font = Enum.Font.Code
-    box.TextSize = 12
-    box.PlaceholderText = placeholder
-    box.Text = ""
-    box.Parent = frame
-    box.FocusLost:Connect(function()
-        on_change(box.Text)
-    end)
-    return box
+local stopBtn = Instance.new("TextButton")
+stopBtn.Size = UDim2.new(1, -20, 0, 36)
+stopBtn.Position = UDim2.new(0, 10, 0, 175)
+stopBtn.BackgroundColor3 = Color3.fromRGB(60, 30, 30)
+stopBtn.BorderSizePixel = 0
+stopBtn.Text = "ОСТАНОВИТЬ ВСЁ"
+stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+stopBtn.Font = Enum.Font.GothamBold
+stopBtn.TextSize = 14
+stopBtn.Parent = mainFrame
+local c2 = Instance.new("UICorner")
+c2.CornerRadius = UDim.new(0, 4)
+c2.Parent = stopBtn
+
+stopBtn.MouseButton1Click:Connect(function()
+    if state.running then
+        state.running = false
+        state.autoParry = false
+        state.autoSpam = false
+        state.highlight = false
+        addLog("Всё остановлено")
+        for _, child in ipairs(mainFrame:GetChildren()) do
+            if child:IsA("TextButton") and child ~= stopBtn then
+                child.BackgroundColor3 = Color3.fromRGB(60, 30, 30)
+                child.Text = child.Text:gsub(": .*", ": ВЫКЛ")
+            end
+        end
+    else
+        state.running = true
+        addLog("Скрипт запущен — выбери функции")
+    end
+    stopBtn.Text = state.running and "ОСТАНОВИТЬ ВСЁ" or "ЗАПУСТИТЬ ВСЁ"
+    stopBtn.BackgroundColor3 = state.running and Color3.fromRGB(120, 20, 20) or Color3.fromRGB(20, 100, 20)
+end)
+
+local logLabel = Instance.new("TextLabel")
+logLabel.Size = UDim2.new(1, -20, 0, 20)
+logLabel.Position = UDim2.new(0, 10, 0, 220)
+logLabel.BackgroundTransparency = 1
+logLabel.Text = "ЛОГИ:"
+logLabel.TextColor3 = Color3.fromRGB(170, 0, 255)
+logLabel.Font = Enum.Font.GothamBold
+logLabel.TextSize = 12
+logLabel.TextXAlignment = Enum.TextXAlignment.Left
+logLabel.Parent = mainFrame
+
+local logBox = Instance.new("TextBox")
+logBox.Size = UDim2.new(1, -20, 0, 165)
+logBox.Position = UDim2.new(0, 10, 0, 245)
+logBox.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+logBox.BorderSizePixel = 1
+logBox.BorderColor3 = Color3.fromRGB(60, 60, 80)
+logBox.TextColor3 = Color3.fromRGB(200, 200, 200)
+logBox.Font = Enum.Font.Code
+logBox.TextSize = 11
+logBox.TextWrapped = true
+logBox.TextXAlignment = Enum.TextXAlignment.Left
+logBox.TextYAlignment = Enum.TextYAlignment.Top
+logBox.TextEditable = false
+logBox.ClearTextOnFocus = false
+logBox.Parent = mainFrame
+local c3 = Instance.new("UICorner")
+c3.CornerRadius = UDim.new(0, 4)
+c3.Parent = logBox
+
+local function refreshLogs()
+    local text = ""
+    for i = math.max(1, #logLines - 12), #logLines do
+        text = text .. logLines[i] .. "\n"
+    end
+    logBox.Text = text
 end
 
-input_box(120, "parry remote name", function(v)
-    FOUND.parry = (v ~= "" and v) or nil
-end)
-input_box(155, "attack remote name", function(v)
-    FOUND.attack = (v ~= "" and v) or nil
-end)
+-- ========== ПОИСК МЯЧА ==========
+local function findBall()
+    local character = LocalPlayer.Character
+    if not character or not character:FindFirstChild("HumanoidRootPart") then
+        return nil, math.huge
+    end
+    local myPos = character.HumanoidRootPart.Position
 
-local scan_btn = Instance.new("TextButton")
-scan_btn.Size = UDim2.new(0, 310, 0, 28)
-scan_btn.Position = UDim2.new(0, 15, 0, 190)
-scan_btn.BackgroundColor3 = Color3.fromRGB(40, 44, 56)
-scan_btn.BorderSizePixel = 0
-scan_btn.TextColor3 = Color3.fromRGB(220, 220, 230)
-scan_btn.Font = Enum.Font.Gotham
-scan_btn.TextSize = 13
-scan_btn.Text = "Scan Remotes"
-scan_btn.Parent = frame
-
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -30, 0, 175)
-status.Position = UDim2.new(0, 15, 0, 225)
-status.BackgroundTransparency = 1
-status.TextColor3 = Color3.fromRGB(180, 220, 190)
-status.Font = Enum.Font.Code
-status.TextSize = 11
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.TextYAlignment = Enum.TextYAlignment.Top
-status.Text = "ready"
-status.Parent = frame
-print("[DB] 5 widgets ok")
-
-scan_btn.MouseButton1Click:Connect(function()
-    local names = {}
-    for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
-        if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-            table.insert(names, d.Name)
+    local bestBall, bestDist = nil, math.huge
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and (obj.Name:lower():find("ball") or obj.Name:lower():find("мяч")) then
+            local dist = (obj.Position - myPos).Magnitude
+            if dist < bestDist then
+                bestDist = dist
+                bestBall = obj
+            end
         end
     end
-    table.sort(names)
-    local text = "REMOTES (" .. #names .. "):\n"
-    local shown = 0
-    for _, n in ipairs(names) do
-        if shown >= 25 then
-            text = text .. "... +" .. (#names - 25) .. " more"
-            break
-        end
-        text = text .. n .. "\n"
-        shown = shown + 1
-    end
-    status.Text = text
-    print("[DB] REMOTES: " .. table.concat(names, ", "))
-end)
-
--- ============================================================
--- LOGIC
--- ============================================================
-local function find_remote(name)
-    if not name or name == "" then return nil end
-    return ReplicatedStorage:FindFirstChild(name, true)
+    return bestBall, bestDist
 end
 
-local function fire_remote(name, ...)
-    local r = find_remote(name)
-    if not r then return false end
-    if r:IsA("RemoteEvent") then
-        r:FireServer(...)
-        return true
-    elseif r:IsA("RemoteFunction") then
-        pcall(function() r:InvokeServer(...) end)
-        return true
+-- ========== ПРОВЕРКА ФИОЛЕТОВОЙ ПОДСВЕТКИ ==========
+local function hasPurpleHighlight(instance)
+    if not instance then return false end
+    for _, child in ipairs(instance:GetDescendants()) do
+        if child:IsA("Highlight") then
+            local c = child.FillColor
+            -- фиолетовый: красный и синий высокие, зелёный низкий
+            if c.R > 0.4 and c.B > 0.4 and c.G < 0.35 then
+                return true
+            end
+        end
     end
     return false
 end
 
-local function get_hrp()
-    local c = LP.Character
-    return c and c:FindFirstChild("HumanoidRootPart")
+-- ========== ПОДСВЕТКА ЦЕЛИ ==========
+local function clearHighlight()
+    if highlightInstance and highlightInstance.Parent then
+        highlightInstance:Destroy()
+    end
+    highlightInstance = nil
 end
 
-local function get_nearest_enemy(max_range)
-    local hrp = get_hrp()
-    if not hrp then return nil end
-    local best, best_dist = nil, max_range
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            local ehrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            if ehrp then
-                local d = (ehrp.Position - hrp.Position).Magnitude
-                if d < best_dist then best, best_dist = plr, d end
+local function applyHighlight(target)
+    if not target then clearHighlight(); return end
+    if highlightInstance and highlightInstance.Parent == target then return end
+    clearHighlight()
+    local hl = Instance.new("Highlight")
+    hl.Name = "DeathBallHighlight"
+    hl.Adornee = target
+    hl.FillColor = CONFIG.HighlightColor
+    hl.FillTransparency = 0.45
+    hl.OutlineColor = CONFIG.HighlightColor
+    hl.OutlineTransparency = 0
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Parent = target
+    highlightInstance = hl
+end
+
+local function pressKey(key)
+    local VirtualInputManager = game:GetService("VirtualInputManager")
+    VirtualInputManager:SendKeyEvent(true, key, false, game)
+    task.wait(0.02)
+    VirtualInputManager:SendKeyEvent(false, key, false, game)
+end
+
+-- ========== ОСНОВНОЙ ЦИКЛ ==========
+RunService.Heartbeat:Connect(function()
+    if not state.running then clearHighlight(); return end
+    if not state.autoParry and not state.autoSpam and not state.highlight then clearHighlight(); return end
+
+    local ball, ballDist = findBall()
+    if not ball then clearHighlight(); currentBall = nil; return end
+
+    -- Проверяем, светится ли мяч или игрок фиолетовым (нацелен на нас)
+    local targeted = hasPurpleHighlight(ball)
+    if not targeted then
+        local char = LocalPlayer.Character
+        if char then targeted = hasPurpleHighlight(char) end
+    end
+
+    -- Подсветка мяча
+    if state.highlight then
+        if targeted then
+            if currentBall ~= ball then
+                currentBall = ball
+                addLog("Мяч нацелен на тебя (" .. math.floor(ballDist) .. " studs)")
             end
+            applyHighlight(ball)
+        else
+            if currentBall then addLog("Мяч больше не нацелен"); currentBall = nil end
+            clearHighlight()
         end
+    else
+        clearHighlight()
     end
-    return best
-end
 
-local parry_cd = 0
-local function try_parry()
-    local now = os.clock()
-    if now < parry_cd then return end
-    parry_cd = now + 0.2
-    if FOUND.parry then fire_remote(FOUND.parry, "parry") end
-end
+    -- Если мяч не нацелен на нас — не жмём
+    if not targeted then return end
 
-local function watch_enemy(char)
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    hum.StateChanged:Connect(function(_, new)
-        if new == Enum.HumanoidStateType.Physics then
-            task.delay(CFG.parry_delay, try_parry)
-        end
-    end)
-end
+    local now = tick()
 
-local function watch_player(plr)
-    if plr == LP then return end
-    if plr.Character then watch_enemy(plr.Character) end
-    plr.CharacterAdded:Connect(function(c)
-        task.wait(0.3)
-        watch_enemy(c)
-    end)
-end
-
-for _, plr in ipairs(Players:GetPlayers()) do watch_player(plr) end
-Players.PlayerAdded:Connect(watch_player)
-
-RunService.Heartbeat:Connect(function()
-    if not CFG.auto_spam then return end
-    if not FOUND.attack then return end
-    local now = os.clock()
-    if now < (env.__db_next_spam or 0) then return end
-    env.__db_next_spam = now + CFG.spam_interval
-    if CFG.require_enemy then
-        local enemy = get_nearest_enemy(CFG.max_range)
-        if not enemy then return end
+    -- Автоотбив по расстоянию мяча
+    if state.autoParry and ballDist <= CONFIG.BallRange and now - lastParry >= CONFIG.ParryCooldown then
+        pressKey(CONFIG.ParryKey)
+        lastParry = now
+        addLog("Отбив (мяч " .. math.floor(ballDist) .. " studs)")
     end
-    fire_remote(FOUND.attack)
+
+    -- Автоспам вблизи
+    if state.autoSpam and ballDist <= CONFIG.SpamRange and now - lastSpam >= CONFIG.SpamCooldown then
+        pressKey(CONFIG.SpamKey)
+        lastSpam = now
+    end
 end)
 
-RunService.Heartbeat:Connect(function()
-    if not status or not status.Parent then return end
-    if scan_btn:GetAttribute("scanned") then return end
-    local p = FOUND.parry and ("locked: " .. FOUND.parry) or "waiting..."
-    local a = FOUND.attack and ("locked: " .. FOUND.attack) or "waiting..."
-    local ready = (FOUND.parry and FOUND.attack) and "READY — auto mode active" or "enter remote names above"
-    status.Text = ("parry: %s\nattack: %s\n\n%s"):format(p, a, ready)
+addLog("Скрипт загружен. Всё выключено.")
+addLog("Нажми кнопку в меню для активации.")
+refreshLogs()
+
+task.spawn(function()
+    while true do
+        task.wait(1)
+        refreshLogs()
+    end
 end)
 
-print("[DB] 6 all ok — done")
+print("Принято. Death Ball Auto Parry по мячу загружен.")
