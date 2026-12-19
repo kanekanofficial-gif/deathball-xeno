@@ -51,7 +51,6 @@ local corner = Instance.new("UICorner")
 corner.CornerRadius = UDim.new(0, 8)
 corner.Parent = mainFrame
 
--- Заголовок (за него тянем)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -70, 0, 35)
 title.Position = UDim2.new(0, 0, 0, 5)
@@ -63,7 +62,6 @@ title.TextSize = 13
 title.Active = true
 title.Parent = mainFrame
 
--- Кнопка свернуть
 local minimizeBtn = Instance.new("TextButton")
 minimizeBtn.Size = UDim2.new(0, 28, 0, 24)
 minimizeBtn.Position = UDim2.new(1, -62, 0, 8)
@@ -78,7 +76,6 @@ local mc = Instance.new("UICorner")
 mc.CornerRadius = UDim.new(0, 4)
 mc.Parent = minimizeBtn
 
--- Кнопка закрыть
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 28, 0, 24)
 closeBtn.Position = UDim2.new(1, -30, 0, 8)
@@ -93,7 +90,6 @@ local cc = Instance.new("UICorner")
 cc.CornerRadius = UDim.new(0, 4)
 cc.Parent = closeBtn
 
--- Маленькая кнопка-иконка
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(0, 44, 0, 44)
 miniBtn.Position = UDim2.new(0, 20, 0, 80)
@@ -148,7 +144,6 @@ local function setMenuVisible(v)
     mainFrame.Visible = v
     miniBtn.Visible = not v and screenGui.Enabled
     if not v then
-        -- переносим иконку туда, где было меню
         miniBtn.Position = mainFrame.Position
     end
 end
@@ -176,6 +171,41 @@ UserInputService.InputBegan:Connect(function(input, processed)
         setMenuVisible(true)
         addLog("Меню открыто")
     end
+end)
+
+-- ========== КНОПКА ОСТАНОВКИ (создаём ДО переключателей) ==========
+local stopBtn = Instance.new("TextButton")
+stopBtn.Size = UDim2.new(1, -20, 0, 36)
+stopBtn.Position = UDim2.new(0, 10, 0, 175)
+stopBtn.BackgroundColor3 = Color3.fromRGB(60, 30, 30)
+stopBtn.BorderSizePixel = 0
+stopBtn.Text = "ОСТАНОВИТЬ ВСЁ"
+stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+stopBtn.Font = Enum.Font.GothamBold
+stopBtn.TextSize = 14
+stopBtn.Parent = mainFrame
+local c2 = Instance.new("UICorner")
+c2.CornerRadius = UDim.new(0, 4)
+c2.Parent = stopBtn
+
+stopBtn.MouseButton1Click:Connect(function()
+    if state.running then
+        state.running = false
+        state.autoParry = false
+        state.autoSpam = false
+        state.highlight = false
+        addLog("Всё остановлено")
+        for _, child in ipairs(mainFrame:GetChildren()) do
+            if child:IsA("TextButton") and child ~= stopBtn and child ~= minimizeBtn and child ~= closeBtn then
+                child.BackgroundColor3 = Color3.fromRGB(60, 30, 30)
+                child.Text = child.Text:gsub(": .*", ": ВЫКЛ")
+            end
+        end
+    else
+        state.running = true
+    end
+    stopBtn.Text = state.running and "ОСТАНОВИТЬ ВСЁ" or "ЗАПУСТИТЬ ВСЁ"
+    stopBtn.BackgroundColor3 = state.running and Color3.fromRGB(120, 20, 20) or Color3.fromRGB(20, 100, 20)
 end)
 
 -- ========== КНОПКИ ФУНКЦИЙ ==========
@@ -211,40 +241,6 @@ end
 makeToggleButton("Автоотбив", 50, "autoParry")
 makeToggleButton("Автоспам", 90, "autoSpam")
 makeToggleButton("Подсветка", 130, "highlight")
-
-stopBtn = Instance.new("TextButton")
-stopBtn.Size = UDim2.new(1, -20, 0, 36)
-stopBtn.Position = UDim2.new(0, 10, 0, 175)
-stopBtn.BackgroundColor3 = Color3.fromRGB(60, 30, 30)
-stopBtn.BorderSizePixel = 0
-stopBtn.Text = "ОСТАНОВИТЬ ВСЁ"
-stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-stopBtn.Font = Enum.Font.GothamBold
-stopBtn.TextSize = 14
-stopBtn.Parent = mainFrame
-local c2 = Instance.new("UICorner")
-c2.CornerRadius = UDim.new(0, 4)
-c2.Parent = stopBtn
-
-stopBtn.MouseButton1Click:Connect(function()
-    if state.running then
-        state.running = false
-        state.autoParry = false
-        state.autoSpam = false
-        state.highlight = false
-        addLog("Всё остановлено")
-        for _, child in ipairs(mainFrame:GetChildren()) do
-            if child:IsA("TextButton") and child ~= stopBtn and child ~= minimizeBtn and child ~= closeBtn then
-                child.BackgroundColor3 = Color3.fromRGB(60, 30, 30)
-                child.Text = child.Text:gsub(": .*", ": ВЫКЛ")
-            end
-        end
-    else
-        state.running = true
-    end
-    stopBtn.Text = state.running and "ОСТАНОВИТЬ ВСЁ" or "ЗАПУСТИТЬ ВСЁ"
-    stopBtn.BackgroundColor3 = state.running and Color3.fromRGB(120, 20, 20) or Color3.fromRGB(20, 100, 20)
-end)
 
 local logLabel = Instance.new("TextLabel")
 logLabel.Size = UDim2.new(1, -20, 0, 20)
